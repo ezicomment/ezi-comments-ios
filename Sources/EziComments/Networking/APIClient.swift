@@ -72,6 +72,18 @@ actor APIClient {
         return try await send(request)
     }
 
+    /// Reads an authentication endpoint with the project key and no bearer.
+    func getAuth(_ path: String) async throws -> (Data, HTTPURLResponse) {
+        let url = try makeURL(Wire.authBasePath + path)
+        let request = try makeRequest(url: url, method: "GET", bearer: nil, body: nil, contentType: nil)
+        return try await send(request)
+    }
+
+    /// The absolute URL of an authentication endpoint with `query`, for the system browser.
+    func authURL(_ path: String, query: [(String, String)]) throws -> URL {
+        try makeURL(Wire.authBasePath + path, query: query)
+    }
+
     // MARK: Plumbing
 
     static var encoder: JSONEncoder {

@@ -61,6 +61,46 @@ enum ReviewNotice: Equatable {
     }
 }
 
+/// How the last Google sign-in ended when it did not sign in; shown in the sign-in step.
+enum GoogleNotice: Equatable {
+    /// A quiet status line under the Google button.
+    case cancelled
+    /// Danger notes above both methods, so another account or the emailed code can be tried.
+    case refused, unverified, didNotFinish, rateLimited, offline
+
+    init(_ error: Error) {
+        switch error {
+        case let error as GoogleSignInError:
+            switch error {
+            case .cancelled: self = .cancelled
+            case .refused: self = .refused
+            case .unverified: self = .unverified
+            case .didNotFinish, .unavailable: self = .didNotFinish
+            }
+        case let error as EziError:
+            switch error {
+            case .forbidden: self = .refused
+            case .rateLimited: self = .rateLimited
+            case .network: self = .offline
+            default: self = .didNotFinish
+            }
+        case is CancellationError: self = .cancelled
+        default: self = .didNotFinish
+        }
+    }
+
+    var message: String {
+        switch self {
+        case .cancelled: return Strings.googleCancelled
+        case .refused: return Strings.googleRefused
+        case .unverified: return Strings.googleUnverified
+        case .didNotFinish: return Strings.googleDidNotFinish
+        case .rateLimited: return Strings.rateLimited
+        case .offline: return Strings.offlinePost
+        }
+    }
+}
+
 enum LoadState: Equatable {
     case idle, loading, loaded, failed
 }
@@ -120,6 +160,12 @@ final class ReviewModel: ObservableObject {
     @Published private(set) var signInError: String?
     @Published private(set) var isSigningIn = false
     @Published private(set) var resendAvailableAt: Date?
+    /// Whether the server offers Google sign-in (loaded when the sign-in step opens).
+    @Published private(set) var offersGoogle = false
+    /// True while the system browser is open for Google sign-in.
+    @Published private(set) var isWaitingForGoogle = false
+    @Published private(set) var googleNotice: GoogleNotice?
+    private var googleTask: Task<Void, Never>?
     /// The email of the last sign-in, prefilled when the session ends mid-draft.
     private(set) var lastEmail: String?
 
@@ -580,18 +626,77 @@ final class ReviewModel: ObservableObject {
     /// The email step in the bar; from the capsule pill (no draft) or at Post.
     func startSignIn(reauth: Bool) {
         signInError = nil
+        googleNotice = nil
         code = ""
         if reauth, let lastEmail, email.isEmpty { email = lastEmail }
         barStep = .email(reauth: reauth)
         closeThread()
         listOpen = false
         focusedField = .email
+        Task { await loadSignInMethods() }
     }
 
     func cancelSignIn() {
+        googleTask?.cancel()
         barStep = .comment
         signInError = nil
+        googleNotice = nil
         focusedField = nil
+    }
+
+    /// Asks the server which methods to offer; the service caches the answer.
+    func loadSignInMethods() async {
+        offersGoogle = await backend.signInMethods().offersGoogle
+    }
+
+    /// Opens Google sign-in in the system browser. The email field stays usable afterwards,
+    /// whatever the outcome. Returns the running sign-in when it started one.
+    @discardableResult
+    func continueWithGoogle() -> Task<Void, Never>? {
+        guard offersGoogle, !isSigningIn, googleTask == nil else { return nil }
+        isSigningIn = true
+        isWaitingForGoogle = true
+        googleNotice = nil
+        signInError = nil
+        focusedField = nil
+        let task = Task { await runGoogleSignIn() }
+        googleTask = task
+        return task
+    }
+
+    /// Cancel in the waiting row: closes the browser; the step returns quietly.
+    func cancelGoogleSignIn() {
+        googleTask?.cancel()
+    }
+
+    private func runGoogleSignIn() async {
+        defer {
+            isSigningIn = false
+            isWaitingForGoogle = false
+            googleTask = nil
+        }
+        do {
+            let widgetSession = try await backend.signInWithGoogle()
+            isWaitingForGoogle = false
+            await finishSignIn(widgetSession)
+        } catch {
+            let notice = GoogleNotice(error)
+            googleNotice = notice
+            announce(notice.message)
+        }
+    }
+
+    /// The session is open: the step closes, pins load, paused uploads resume and a kept
+    /// draft posts.
+    private func finishSignIn(_ widgetSession: WidgetSession) async {
+        auth = .signedIn(widgetSession)
+        barStep = .comment
+        code = ""
+        googleNotice = nil
+        focusedField = nil
+        await reloadThreads()
+        await resumeUploads()
+        if let draft, draft.hasText { await post() }
     }
 
     func sendCode() async {
@@ -632,13 +737,7 @@ final class ReviewModel: ObservableObject {
         do {
             let widgetSession = try await backend.signIn(email: address, code: code)
             lastEmail = address
-            auth = .signedIn(widgetSession)
-            barStep = .comment
-            code = ""
-            focusedField = nil
-            await reloadThreads()
-            await resumeUploads()
-            if let draft, draft.hasText { await post() }
+            await finishSignIn(widgetSession)
         } catch let error as EziError {
             signInError = Self.message(for: error, field: "otp")
             code = ""
@@ -894,7 +993,10 @@ final class ReviewModel: ObservableObject {
         uploads: [String: UploadState]? = nil,
         toast: ReviewToast?? = nil,
         code: String? = nil,
-        resendAvailableAt: Date?? = nil
+        resendAvailableAt: Date?? = nil,
+        offersGoogle: Bool? = nil,
+        isWaitingForGoogle: Bool? = nil,
+        googleNotice: GoogleNotice?? = nil
     ) {
         if let auth { self.auth = auth }
         if let threads { self.threads = Self.ordered(threads) }
@@ -915,6 +1017,9 @@ final class ReviewModel: ObservableObject {
         if let toast { toastTask?.cancel(); self.toast = toast }
         if let code { self.code = code }
         if let resendAvailableAt { self.resendAvailableAt = resendAvailableAt }
+        if let offersGoogle { self.offersGoogle = offersGoogle }
+        if let isWaitingForGoogle { self.isWaitingForGoogle = isWaitingForGoogle }
+        if let googleNotice { self.googleNotice = googleNotice }
     }
 }
 

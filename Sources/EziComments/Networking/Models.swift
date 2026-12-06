@@ -29,6 +29,54 @@ struct Nullable<Value: Codable & Sendable & Equatable>: Codable, Sendable, Equat
     }
 }
 
+/// A key a newer server always sends, possibly as `null`, and an older server omits: a missing
+/// key reads as nil, and it always encodes (as `null` when empty) so the round trip is exact.
+@propertyWrapper
+struct NullIfMissing<Value: Codable & Sendable & Equatable>: Codable, Sendable, Equatable {
+    var wrappedValue: Value?
+
+    init(wrappedValue: Value?) {
+        self.wrappedValue = wrappedValue
+    }
+
+    init(from decoder: Decoder) throws {
+        wrappedValue = try Nullable<Value>(from: decoder).wrappedValue
+    }
+
+    func encode(to encoder: Encoder) throws {
+        try Nullable(wrappedValue: wrappedValue).encode(to: encoder)
+    }
+}
+
+/// A flag a newer server always sends and an older server omits: a missing key reads as false.
+@propertyWrapper
+struct FalseIfMissing: Codable, Sendable, Equatable {
+    var wrappedValue: Bool
+
+    init(wrappedValue: Bool) {
+        self.wrappedValue = wrappedValue
+    }
+
+    init(from decoder: Decoder) throws {
+        wrappedValue = try decoder.singleValueContainer().decode(Bool.self)
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var container = encoder.singleValueContainer()
+        try container.encode(wrappedValue)
+    }
+}
+
+extension KeyedDecodingContainer {
+    func decode<Value>(_ type: NullIfMissing<Value>.Type, forKey key: Key) throws -> NullIfMissing<Value> {
+        try decodeIfPresent(type, forKey: key) ?? NullIfMissing(wrappedValue: nil)
+    }
+
+    func decode(_ type: FalseIfMissing.Type, forKey key: Key) throws -> FalseIfMissing {
+        try decodeIfPresent(type, forKey: key) ?? FalseIfMissing(wrappedValue: false)
+    }
+}
+
 /// A string enumeration that keeps values a newer server may add, so one new value never
 /// makes a whole response unreadable.
 protocol OpenEnum: RawRepresentable, Codable, Hashable, Sendable where RawValue == String {
@@ -92,6 +140,10 @@ struct AttachmentKind: OpenEnum {
 struct Author: Codable, Equatable, Sendable {
     let id: String
     let displayName: String
+    /// True for a deleted account; `displayName` is then "Deleted user".
+    @FalseIfMissing var deleted: Bool = false
+    /// True when the person left, was removed from or was banned from the workspace.
+    @FalseIfMissing var formerMember: Bool = false
 }
 
 // MARK: - Authentication (library-owned endpoints)
@@ -123,6 +175,26 @@ struct AuthSignInResponse: Codable, Equatable, Sendable {
 
 struct AuthSignOutResponse: Codable, Equatable, Sendable {
     let success: Bool
+}
+
+/// The answer of `GET /api/auth/sign-in-methods`. Names this SDK does not know are kept as
+/// sent and ignored, so a method a newer server adds never breaks sign-in.
+struct SignInMethods: Codable, Equatable, Sendable {
+    static let emailCode = "email-code"
+    static let google = "google"
+    /// What an older server (404) or an unreadable answer means: the emailed code only.
+    static let emailOnly = SignInMethods(methods: [emailCode])
+
+    let methods: [String]
+
+    var offersGoogle: Bool { methods.contains(Self.google) }
+}
+
+/// The body of `POST /api/auth/project-sign-in/exchange`.
+struct ProjectSignInExchangeBody: Codable, Equatable, Sendable {
+    let state: String
+    let code: String
+    let codeVerifier: String
 }
 
 // MARK: - Session
@@ -390,6 +462,22 @@ struct ThreadComment: Codable, Equatable, Sendable {
     let attachments: [CommentAttachment]
     @Nullable var agent: Agent?
     let createdAt: String
+    /// Set when an admin hid the comment; reviewers then receive "Hidden by an admin" as the text.
+    @NullIfMissing var hidden: Marker? = nil
+    /// Set for a line the service wrote; `kind` stays open to kinds a newer server adds.
+    @NullIfMissing var system: SystemLine? = nil
+    /// Sent on member views only, so always null for reviewers. Kept for the exact round trip.
+    @NullIfMissing var aiIncluded: Marker? = nil
+}
+
+extension ThreadComment {
+    struct Marker: Codable, Equatable, Sendable {
+        let at: String
+    }
+
+    struct SystemLine: Codable, Equatable, Sendable {
+        let kind: String
+    }
 }
 
 struct ExternalLink: Codable, Equatable, Sendable {

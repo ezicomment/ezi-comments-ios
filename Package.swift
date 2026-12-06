@@ -10,7 +10,10 @@ let package = Package(
     targets: [
         .target(
             name: "EziComments",
-            resources: [.copy("Resources/PrivacyInfo.xcprivacy")]
+            resources: [
+                .copy("Resources/PrivacyInfo.xcprivacy"),
+                .process("Resources/GoogleSignIn.xcassets"),
+            ]
         ),
     ]
 )

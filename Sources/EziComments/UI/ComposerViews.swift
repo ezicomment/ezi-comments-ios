@@ -114,7 +114,7 @@ struct CommentRow: View {
     private var who: some View {
         Group {
             if let user = model.auth.session?.user {
-                AvatarView(name: user.displayName, size: 32)
+                AvatarView(name: user.displayName, size: 32, deleted: user.deleted)
             } else {
                 Image(systemName: "person")
                     .font(.body)
@@ -198,10 +198,13 @@ struct EmailStep: View {
                     .accessibilityIdentifier("ezi.signin.close")
                 }
             }
-            Text(reauth ? Strings.reauthBody : Strings.signInBody)
+            Text(reauth ? Strings.reauthBody : model.offersGoogle ? Strings.signInBodyGoogle : Strings.signInBody)
                 .font(.footnote)
                 .foregroundColor(Palette.textMuted)
                 .fixedSize(horizontal: false, vertical: true)
+            if model.offersGoogle {
+                GoogleMethod(model: model)
+            }
             SignInTextField(
                 kind: .email,
                 text: model.email,
@@ -246,6 +249,123 @@ struct EmailStep: View {
 
     private var canSend: Bool {
         !model.isSigningIn && !model.email.trimmingCharacters(in: .whitespaces).isEmpty
+    }
+}
+
+/// Continue with Google, its waiting row and outcome, and the "or" above the email field.
+/// Shown only when the server lists Google, so an older server keeps today's step.
+struct GoogleMethod: View {
+    @ObservedObject var model: ReviewModel
+
+    var body: some View {
+        if let notice = model.googleNotice, notice != .cancelled {
+            NoteView(tone: .danger, symbol: "exclamationmark.circle", message: notice.message)
+                .accessibilityIdentifier("ezi.signin.google.error")
+        }
+        if model.isWaitingForGoogle {
+            waiting
+        } else {
+            GoogleSignInButton { model.continueWithGoogle() }
+                .disabled(model.isSigningIn)
+        }
+        if model.googleNotice == .cancelled {
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                Image(systemName: "info.circle")
+                    .accessibilityHidden(true)
+                Text(Strings.googleCancelled)
+            }
+            .font(.footnote)
+            .foregroundColor(Palette.textMuted)
+            .accessibilityElement(children: .combine)
+            .accessibilityIdentifier("ezi.signin.google.cancelled")
+        }
+        HStack(spacing: 12) {
+            Rectangle().fill(Palette.border).frame(height: 1)
+            Text(Strings.signInOr)
+                .font(.footnote)
+                .foregroundColor(Palette.textMuted)
+            Rectangle().fill(Palette.border).frame(height: 1)
+        }
+        .accessibilityHidden(true)
+    }
+
+    private var waiting: some View {
+        HStack(spacing: 10) {
+            ProgressView()
+                .controlSize(.small)
+                .tint(Palette.textMuted)
+                .accessibilityHidden(true)
+            Text(Strings.googleWaiting)
+                .font(.footnote)
+                .foregroundColor(Palette.text)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            Button {
+                model.cancelGoogleSignIn()
+            } label: {
+                Text(Strings.cancel)
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundColor(Palette.accentText)
+                    .padding(.horizontal, 12)
+                    .frame(minHeight: Metrics.tap)
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("ezi.signin.google.cancel")
+        }
+        .padding(.leading, 14)
+        .padding(.trailing, 2)
+        .padding(.vertical, 2)
+        .frame(minHeight: Metrics.tap)
+        .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Palette.surfaceSunken))
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("ezi.signin.google.waiting")
+    }
+}
+
+/// Google's "Continue with Google" button for iOS: the official G, 16 / 12 / 16 pt padding,
+/// Google's light and dark fills and strokes, and a pill like the sheet's other buttons.
+/// Source: https://developers.google.com/identity/branding-guidelines.
+struct GoogleSignInButton: View {
+    let action: () -> Void
+    @ScaledMetric(relativeTo: .subheadline) private var labelSize: CGFloat = 14
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 12) {
+                Image("GoogleG", bundle: .module)
+                    .resizable()
+                    .frame(width: 20, height: 20)
+                    .accessibilityHidden(true)
+                Text(Strings.continueWithGoogle)
+                    .font(.system(size: labelSize, weight: .medium))
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+            }
+            .padding(.horizontal, 16)
+            .frame(maxWidth: .infinity, minHeight: Metrics.tap)
+        }
+        .buttonStyle(GoogleButtonStyle())
+        .pointerHover()
+        .accessibilityIdentifier("ezi.signin.google")
+    }
+}
+
+struct GoogleButtonStyle: ButtonStyle {
+    @Environment(\.colorScheme) private var colorScheme
+
+    func makeBody(configuration: Configuration) -> some View {
+        let dark = colorScheme == .dark
+        let text = Color(uiColor: UIColor(argb: dark ? 0xFFE3E3E3 : 0xFF1F1F1F))
+        configuration.label
+            .foregroundColor(text)
+            .background(
+                Capsule()
+                    .fill(Color(uiColor: UIColor(argb: dark ? 0xFF131314 : 0xFFFFFFFF)))
+                    // Google's pressed state layer: 12 % of the text colour over the fill.
+                    .overlay(Capsule().fill(text.opacity(configuration.isPressed ? 0.12 : 0)))
+            )
+            .overlay(Capsule().strokeBorder(Color(uiColor: UIColor(argb: dark ? 0xFF8E918F : 0xFF747775)), lineWidth: 1))
+            .contentShape(Capsule())
     }
 }
 

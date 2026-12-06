@@ -33,10 +33,7 @@ struct ThreadCardContent: View {
         HStack(spacing: 10) {
             PinMini(number: number, resolved: resolved)
             VStack(alignment: .leading, spacing: 0) {
-                Text(thread.createdBy.displayName)
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundColor(Palette.text)
-                    .lineLimit(1)
+                AuthorNameText(author: thread.createdBy)
                 Text("\(TimeLabel.short(thread.createdAt)) · \(position)")
                     .font(.caption)
                     .foregroundColor(Palette.textSubtle)
@@ -76,14 +73,24 @@ struct ThreadCardContent: View {
         ScrollViewReader { reader in
             ScrollView {
                 VStack(alignment: .leading, spacing: 12) {
-                    Text(comments.first?.text ?? thread.rootComment?.text ?? "")
-                        .font(.body)
-                        .foregroundColor(Palette.text)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .textSelection(.enabled)
+                    if comments.first?.hidden != nil {
+                        HiddenCommentRow()
+                    } else {
+                        Text(comments.first?.text ?? thread.rootComment?.text ?? "")
+                            .font(.body)
+                            .foregroundColor(Palette.text)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .textSelection(.enabled)
+                    }
                     ForEach(comments.dropFirst(), id: \.id) { comment in
-                        ReplyRowView(comment: comment)
-                            .id(comment.id)
+                        Group {
+                            if comment.system?.kind == systemKindApprovalReset {
+                                EventLineView(text: comment.text, time: TimeLabel.short(comment.createdAt))
+                            } else {
+                                ReplyRowView(comment: comment)
+                            }
+                        }
+                        .id(comment.id)
                     }
                     switch model.threadLoad {
                     case .loading where comments.isEmpty && thread.commentCount > 1:
@@ -130,7 +137,7 @@ struct ThreadCardContent: View {
     private var replyRow: some View {
         HStack(alignment: .bottom, spacing: 8) {
             if let user = model.auth.session?.user {
-                AvatarView(name: user.displayName, size: 32)
+                AvatarView(name: user.displayName, size: 32, deleted: user.deleted)
                     .frame(width: Metrics.tap, height: Metrics.tap)
             }
             TextField(Strings.replyPlaceholder, text: $model.replyText, axis: .vertical)
@@ -166,21 +173,30 @@ private struct ReplyRowView: View {
 
     var body: some View {
         HStack(alignment: .top, spacing: 10) {
-            AvatarView(name: comment.author.displayName)
+            AvatarView(name: comment.author.displayName, deleted: comment.author.deleted)
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 6) {
-                    Text(comment.agent?.label ?? comment.author.displayName)
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundColor(Palette.text)
+                    if let agent = comment.agent {
+                        Text(agent.label)
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundColor(Palette.text)
+                    } else {
+                        AuthorNameText(author: comment.author)
+                    }
                     Text(TimeLabel.short(comment.createdAt))
                         .font(.caption)
                         .foregroundColor(Palette.textSubtle)
                 }
-                Text(comment.text)
-                    .font(.subheadline)
-                    .foregroundColor(Palette.text)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .textSelection(.enabled)
+                if comment.hidden != nil {
+                    HiddenCommentRow()
+                        .padding(.top, 2)
+                } else {
+                    Text(comment.text)
+                        .font(.subheadline)
+                        .foregroundColor(Palette.text)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .textSelection(.enabled)
+                }
             }
         }
         .accessibilityElement(children: .combine)
@@ -319,12 +335,12 @@ struct ThreadListContent: View {
                 PinMini(number: number, resolved: resolved)
                 VStack(alignment: .leading, spacing: 2) {
                     HStack(spacing: 8) {
-                        Text(thread.createdBy.displayName)
-                            .font(.footnote.weight(.semibold))
-                            .foregroundColor(Palette.text)
+                        AuthorNameText(author: thread.createdBy, font: .footnote)
+                            .layoutPriority(1)
                         Text(TimeLabel.short(thread.createdAt))
                             .font(.footnote)
                             .foregroundColor(Palette.textMuted)
+                            .fixedSize()
                         Spacer(minLength: 4)
                         StatusChip(resolved: resolved)
                     }
@@ -349,7 +365,7 @@ struct ThreadListContent: View {
         }
         .buttonStyle(.plain)
         .accessibilityElement(children: .combine)
-        .accessibilityLabel(Text(Strings.pinLabel(number, thread.createdBy.displayName, resolved: resolved, replies: replies)
+        .accessibilityLabel(Text(Strings.pinLabel(number, Strings.authorLabel(thread.createdBy), resolved: resolved, replies: replies)
             + ". " + (thread.rootComment?.text ?? "")))
         .accessibilityIdentifier("ezi.list.row.\(number)")
     }
@@ -357,7 +373,7 @@ struct ThreadListContent: View {
     private var footer: some View {
         HStack(spacing: 10) {
             if let user = model.auth.session?.user {
-                AvatarView(name: user.displayName)
+                AvatarView(name: user.displayName, deleted: user.deleted)
                 Text(Strings.signedInAs(user.displayName))
                     .font(.footnote)
                     .foregroundColor(Palette.textMuted)

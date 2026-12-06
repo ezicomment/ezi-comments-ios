@@ -18,6 +18,8 @@ public enum EziStateGallery {
         "zoomed-placing", "zoomed-typing", "tablet-zoomed-hover", "tablet-hardware-keyboard",
         "tablet-hover", "tablet-hover.crosshair", "capsule-moved", "capsule-moved.dragging", "capsule-collapsed",
         "capsule-collapsed-moved", "launcher-moved", "capsule-keyboard", "capsule-narrow", "capsule-narrow.signed-in",
+        "deleted-author", "deleted-author.list", "former-member", "former-member.list",
+        "google-sign-in", "google-waiting", "google-error", "google-error.refused",
     ]
 
     /// States whose mockup shows the soft keyboard; the field is focused when they open.
@@ -28,7 +30,8 @@ public enum EziStateGallery {
 
     /// Makes the next `show()` use the in-memory server, configured from launch arguments:
     /// `-EziFakeSignedIn NO`, `-EziFakeCreateError readOnly|addOnRequired|appNotAllowed|offline`,
-    /// `-EziFakeExpireOnPost YES`, `-EziFakeThreads none|sample`, `-EziFakeLatency <seconds>`.
+    /// `-EziFakeExpireOnPost YES`, `-EziFakeThreads none|sample`, `-EziFakeLatency <seconds>`,
+    /// `-EziFakeGoogle on|cancelled|refused` (Google listed; how its sign-in ends).
     /// Saved drafts are removed first unless `-EziKeepDrafts YES` (to test the restore), and the
     /// capsule and launcher placement unless `-EziKeepPlacement YES` (to test the restart).
     /// Sample threads sit at fixed fractions of the screen.
@@ -45,6 +48,12 @@ public enum EziStateGallery {
         options.createError = value("-EziFakeCreateError").flatMap(error(named:))
         options.expireOnFirstCreate = value("-EziFakeExpireOnPost") == "YES"
         options.latency = value("-EziFakeLatency").flatMap(TimeInterval.init) ?? 0
+        switch value("-EziFakeGoogle") {
+        case "on": options.offersGoogle = true
+        case "cancelled": options.offersGoogle = true; options.googleError = .cancelled
+        case "refused": options.offersGoogle = true; options.googleError = .refused
+        default: break
+        }
         let anchors = SampleAnchors(
             first: .point(Fraction(x: 0.85, y: 0.2)),
             second: .region(RegionRect(fx: 0.05, fy: 0.42, fw: 0.9, fh: 0.07)),
@@ -83,7 +92,10 @@ public enum EziStateGallery {
             third: .point(locate.point("visa", 0.93, 0.5))
         )
         let app = AppInfo.current()
-        var threads = sampleThreads(anchors: anchors, screenId: session.screenId, appId: app.appId)
+        var threads = sampleThreads(
+            anchors: anchors, screenId: session.screenId, appId: app.appId, deletedAuthor: state == "deleted-author",
+            formerMember: state == "former-member"
+        )
         var options = FakeReviewBackend.Options()
         options.screenshotCapture = !(state == "capture-unavailable" && variant == "off")
 
@@ -144,6 +156,12 @@ public enum EziStateGallery {
             model.preset(auth: .signedOut, threads: [], commentMode: true, draft: typedDraft, barStep: .email(reauth: false), listLoad: .idle)
             model.email = "dana@exam"
             model.focusedField = .email
+        case "google-sign-in", "google-waiting", "google-error":
+            let notice: GoogleNotice? = state != "google-error" ? nil : variant == "refused" ? .refused : .cancelled
+            model.preset(
+                auth: .signedOut, threads: [], commentMode: true, draft: typedDraft, barStep: .email(reauth: false),
+                listLoad: .idle, offersGoogle: true, isWaitingForGoogle: state == "google-waiting", googleNotice: notice
+            )
         case "sign-in-code":
             model.preset(
                 auth: .signedOut, threads: [], commentMode: true, draft: typedDraft,
@@ -163,6 +181,12 @@ public enum EziStateGallery {
             if variant == "keyboard" {
                 model.replyText = Samples.reply
                 model.focusedField = .reply
+            }
+        case "deleted-author", "former-member":
+            if variant == "list" {
+                model.preset(listOpen: true, openThread: nil)
+            } else {
+                model.preset(openThread: threads[1])
             }
         case "thread-list":
             switch variant {
@@ -328,7 +352,12 @@ public enum EziStateGallery {
         return geometry.zoomed(to: zoom, keeping: focus, at: point)
     }
 
-    static func sampleThreads(anchors: SampleAnchors, screenId: String, appId: String, now: Date = Date()) -> [ScreenThreadView] {
+    /// The mockups' three threads. With `deletedAuthor`, a deleted account opened the second
+    /// thread and wrote its first reply ("Deleted user"), and a member answered after.
+    static func sampleThreads(
+        anchors: SampleAnchors, screenId: String, appId: String, now: Date = Date(), deletedAuthor: Bool = false,
+        formerMember: Bool = false
+    ) -> [ScreenThreadView] {
         let calendar = Calendar.current
         let today = calendar.startOfDay(for: now)
         func at(_ dayOffset: Int, _ hour: Int, _ minute: Int) -> String {
@@ -339,12 +368,16 @@ public enum EziStateGallery {
         let dana = Author(id: "user_dana", displayName: "Dana Ito")
         let alex = Author(id: "user_alex", displayName: "Alex Morgan")
         let sam = Author(id: "user_sam", displayName: "Sam Ortiz")
+        let deleted = Author(id: "user_deleted", displayName: "Deleted user", deleted: true)
+        let jane = Author(id: "user_jane", displayName: "Jane Doe", formerMember: true)
+        let blake = Author(id: "user_blake", displayName: "Blake Lee", formerMember: true)
         func thread(_ id: String, _ author: Author, _ created: String, _ anchor: SampleAnchor, status: ThreadStatus,
-                    _ text: String, replies: [(Author, String, String)]) -> ScreenThreadView {
+                    _ text: String, replies: [(Author, String, String)],
+                    decorate: (Int, ThreadComment) -> ThreadComment = { $1 }) -> ScreenThreadView {
             let (point, region) = anchor.anchor
             let comments = [ThreadComment(id: "\(id)_c0", author: author, text: text, attachments: [], agent: nil, createdAt: created)]
                 + replies.enumerated().map { index, reply in
-                    ThreadComment(id: "\(id)_c\(index + 1)", author: reply.0, text: reply.2, attachments: [], agent: nil, createdAt: reply.1)
+                    decorate(index, ThreadComment(id: "\(id)_c\(index + 1)", author: reply.0, text: reply.2, attachments: [], agent: nil, createdAt: reply.1))
                 }
             return ScreenThreadView(
                 id: id,
@@ -377,9 +410,30 @@ public enum EziStateGallery {
         return [
             thread("thr_1", dana, at(older, 9, 12), anchors.first, status: .open,
                    "The price and the seat count compete. Make $40.00 the only bold line.", replies: []),
-            thread("thr_2", alex, at(-1, 15, 30), anchors.second, status: .open,
-                   "The promo code placeholder reads as if a code is already filled in.",
-                   replies: [(dana, at(0, 0, 40), "Agreed. A lighter grey and the word Optional would fix it.")]),
+            formerMember
+                // As the member departure mockup draws it: the service reset the approval when Jane
+                // left, an admin hid Blake's reply (redacted, as reviewers receive it), and a member
+                // answered after.
+                ? thread("thr_2", jane, at(-1, 15, 30), anchors.second, status: .open,
+                         "The receipt email field cuts off long addresses.",
+                         replies: [
+                             (alex, at(0, 0, 30), "Approval reset: Jane Doe is no longer a member"),
+                             (blake, at(-1, 16, 0), "Hidden by an admin"),
+                             (alex, at(0, 0, 40), "Fixed in 3.2 (418)."),
+                         ],
+                         decorate: { index, comment in
+                             var comment = comment
+                             if index == 0 { comment.system = ThreadComment.SystemLine(kind: "approval_reset") }
+                             if index == 1 { comment.hidden = ThreadComment.Marker(at: comment.createdAt) }
+                             return comment
+                         })
+                : deletedAuthor
+                ? thread("thr_2", deleted, at(-1, 15, 30), anchors.second, status: .open,
+                         "The receipt email field cuts off long addresses.",
+                         replies: [(deleted, at(-1, 15, 30), "Same on the tablet layout."), (alex, at(0, 0, 40), "Fixed in 3.2 (418).")])
+                : thread("thr_2", alex, at(-1, 15, 30), anchors.second, status: .open,
+                         "The promo code placeholder reads as if a code is already filled in.",
+                         replies: [(dana, at(0, 0, 40), "Agreed. A lighter grey and the word Optional would fix it.")]),
             thread("thr_3", sam, at(0, 0, 50), anchors.third, status: .resolved,
                    "The chevron on the card row is hard to see in dark mode.",
                    replies: [(alex, at(0, 0, 55), "Fixed in 3.2 (418).")]),

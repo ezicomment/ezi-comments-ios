@@ -20,6 +20,10 @@ actor FakeReviewBackend: ReviewBackend {
         var signOutFails = false
         /// Seconds every call waits, so loading states are visible.
         var latency: TimeInterval = 0
+        /// Whether `sign-in-methods` lists Google.
+        var offersGoogle = false
+        /// How Google sign-in ends: nil signs in, an error is thrown after the latency.
+        var googleError: GoogleSignInError?
     }
 
     private var options: Options
@@ -142,6 +146,18 @@ actor FakeReviewBackend: ReviewBackend {
         guard code == Self.validCode else {
             throw EziError.validation(fields: [EziFieldError(path: "otp", message: "The code is not valid or has expired")])
         }
+        signedIn = true
+        return widgetSession
+    }
+
+    func signInMethods() async -> SignInMethods {
+        options.offersGoogle ? SignInMethods(methods: [SignInMethods.emailCode, SignInMethods.google]) : .emailOnly
+    }
+
+    func signInWithGoogle() async throws -> WidgetSession {
+        await wait()
+        try Task.checkCancellation()
+        if let error = options.googleError { throw error }
         signedIn = true
         return widgetSession
     }

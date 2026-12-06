@@ -13,12 +13,12 @@ Ezi Comments workspace needs the iOS mobile add-on (or the trial).
 Swift Package Manager, in `Package.swift`:
 
 ```swift
-.package(url: "https://github.com/ezicomment/ezi-comments-ios", from: "1.0.0")
+.package(url: "https://github.com/ezicomment/ezi-comments-ios", from: "1.1.0")
 ```
 
 In Xcode: File > Add Package Dependencies, enter
 `https://github.com/ezicomment/ezi-comments-ios`, choose "Up to Next Major Version" from
-`1.0.0`, then add the `EziComments` product to the app target.
+`1.1.0`, then add the `EziComments` product to the app target.
 
 ## Requirements
 
@@ -68,6 +68,26 @@ func application(_ application: UIApplication,
   `EziComments.hide()`. `EziComments.signOut()` signs the reviewer out; when the server
   cannot be reached the token is removed on the device and the sign-out is retried at the
   next launch.
+
+## Sign in with Google
+
+When the server offers Google (hosted service, or a self-hosted server with a Google OAuth
+client), the sign-in step shows **Continue with Google** above the emailed code. The SDK
+reads `GET /api/auth/sign-in-methods`; a server without Google, or an older one that
+answers 404, keeps the emailed code only.
+
+- Google runs in the system browser (`ASWebAuthenticationSession`), never in a web view.
+  iOS first asks "“Your App” Wants to Use “ezicomment.com” to Sign In"; this is standard
+  system behaviour. A Google login already in Safari is reused.
+- The result comes back on a custom URL scheme derived from the bundle id: lower case,
+  `_` replaced by `-`, plus `.ezicomments` (`com.example.my_app` gives
+  `com.example.my-app.ezicomments`). The session intercepts that scheme itself, so the app
+  needs **no URL type in `Info.plist`** and no `openURL` handling.
+- The bundle id must be listed for the iOS platform under **Allowed apps**, as for every
+  other request. A bundle id that forms no scheme (it must start with a letter and contain
+  only letters, digits, `.`, `-` and `_`) hides the Google button; debug builds log why.
+- The code in the redirect is useless without the PKCE verifier the SDK keeps in memory, and
+  the token is stored in the Keychain like an emailed-code sign-in.
 
 ## Screen ids
 

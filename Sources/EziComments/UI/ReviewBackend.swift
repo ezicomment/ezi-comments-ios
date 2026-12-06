@@ -11,6 +11,10 @@ protocol ReviewBackend: Sendable {
     func reply(threadId: String, text: String) async throws -> ThreadComment
     func sendCode(email: String) async throws
     func signIn(email: String, code: String) async throws -> WidgetSession
+    /// The methods the sign-in step offers; never fails (email code only by default).
+    func signInMethods() async -> SignInMethods
+    /// Google sign-in through the system browser; throws ``GoogleSignInError`` or ``EziError``.
+    func signInWithGoogle() async throws -> WidgetSession
     func signOut() async throws
     func upload(_ job: ScreenshotUploadJob) async -> ScreenshotUploadOutcome
     func resumeUploads() async -> [String: ScreenshotUploadOutcome]
@@ -42,6 +46,14 @@ struct LiveReviewBackend: ReviewBackend {
 
     func signIn(email: String, code: String) async throws -> WidgetSession {
         try await signInService.signIn(email: email, code: code)
+    }
+
+    func signInMethods() async -> SignInMethods {
+        await signInService.signInMethods(appId: Bundle.main.bundleIdentifier)
+    }
+
+    func signInWithGoogle() async throws -> WidgetSession {
+        try await signInService.signInWithGoogle(appId: Bundle.main.bundleIdentifier)
     }
 
     func signOut() async throws { try await signInService.signOut() }

@@ -649,13 +649,23 @@ struct PinMini: View {
 }
 
 /// Initials in a tinted circle; the tint is chosen from the name so a person keeps a colour.
+/// A deleted account gets the struck-through person glyph instead, with no initials or tint.
 struct AvatarView: View {
     let name: String
     var size: CGFloat = 28
+    var deleted = false
 
     var body: some View {
+        if deleted {
+            DeletedAvatarView(size: size)
+        } else {
+            initialsAvatar
+        }
+    }
+
+    private var initialsAvatar: some View {
         let tint = Self.tint(for: name)
-        Text(Self.initials(name))
+        return Text(Self.initials(name))
             .font(.system(size: 11, weight: .semibold))
             .foregroundColor(tint.text)
             .frame(width: size, height: size)
@@ -679,6 +689,141 @@ struct AvatarView: View {
         return tints[sum % tints.count]
     }
 }
+
+/// A deleted account's avatar: a neutral circle with the `person` symbol and one diagonal
+/// stroke (with a gap in the surface colour). Decorative: "Deleted user" beside it is what
+/// VoiceOver reads. The stroke runs top-left to bottom-right, as in the web glyph.
+struct DeletedAvatarView: View {
+    var size: CGFloat = 28
+
+    var body: some View {
+        ZStack {
+            Circle().fill(Palette.surfaceSunken)
+            Circle().strokeBorder(Palette.borderStrong, lineWidth: 1)
+            Image(systemName: "person")
+                .font(.system(size: size * 0.46, weight: .regular))
+                .foregroundColor(Palette.textMuted)
+            strike.stroke(Palette.surfaceSunken, style: StrokeStyle(lineWidth: 4.5, lineCap: .round))
+            strike.stroke(Palette.textMuted, style: StrokeStyle(lineWidth: 1.5, lineCap: .round))
+        }
+        .frame(width: size, height: size)
+        .accessibilityHidden(true)
+    }
+
+    /// The 24-unit glyph fills 72% of the circle; the stroke runs from (3, 3) to (21, 21).
+    private var strike: Path {
+        let unit = size * 0.72 / 24
+        let inset = size * 0.14
+        var path = Path()
+        path.move(to: CGPoint(x: inset + 3 * unit, y: inset + 3 * unit))
+        path.addLine(to: CGPoint(x: inset + 21 * unit, y: inset + 21 * unit))
+        return path
+    }
+}
+
+/// An author's name: the display name in semibold, or "Deleted user" muted at medium weight
+/// (never struck through) for a deleted account.
+struct AuthorNameText: View {
+    let author: Author
+    var font: Font = .subheadline
+
+    var body: some View {
+        HStack(spacing: 6) {
+            Text(author.displayName)
+                .font(font.weight(author.deleted ? .medium : .semibold))
+                .foregroundColor(author.deleted ? Palette.textMuted : Palette.text)
+                .lineLimit(1)
+            if author.isFormerMember {
+                FormerMemberPill()
+            }
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(Text(Strings.authorLabel(author)))
+    }
+}
+
+extension Author {
+    /// True when they left the workspace and still have an account (a deleted account shows no pill).
+    var isFormerMember: Bool { formerMember && !deleted }
+}
+
+/// The neutral "Former member" pill after a name: 20 pt tall, hairline border, sunken surface.
+/// The name truncates before the pill does.
+struct FormerMemberPill: View {
+    var body: some View {
+        Text(Strings.formerMember)
+            .font(.caption2.weight(.medium))
+            .foregroundColor(Palette.textMuted)
+            .lineLimit(1)
+            .padding(.horizontal, 7)
+            .frame(minHeight: 20)
+            .background(Capsule().fill(Palette.surfaceSunken))
+            .overlay(Capsule().strokeBorder(Palette.border, lineWidth: 1))
+            .fixedSize()
+            .layoutPriority(1)
+            .accessibilityIdentifier("ezi.former-member")
+    }
+}
+
+/// A line the service wrote (the approval reset): no avatar, centred between two hairlines, the
+/// reset arrow, the text and the time, all muted. VoiceOver reads it as one piece of text.
+struct EventLineView: View {
+    let text: String
+    let time: String
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Rectangle().fill(Palette.border).frame(height: 1).frame(minWidth: 16)
+            HStack(spacing: 6) {
+                Image(systemName: "arrow.counterclockwise")
+                    .font(.caption2)
+                    .accessibilityHidden(true)
+                Text(text)
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
+                Text(time)
+                    .foregroundColor(Palette.textSubtle)
+                    .lineLimit(1)
+                    .fixedSize()
+            }
+            .font(.caption)
+            .foregroundColor(Palette.textMuted)
+            .frame(maxWidth: 300)
+            // The text takes the width it needs first; the hairlines share what is left.
+            .layoutPriority(1)
+            Rectangle().fill(Palette.border).frame(height: 1).frame(minWidth: 16)
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("ezi.event-line")
+    }
+}
+
+/// A comment an admin hid, as a reviewer sees it: a locked row with the eye-off icon and
+/// "Hidden by an admin". Reviewers are not members, so there is no text, attachment or Reveal.
+struct HiddenCommentRow: View {
+    var body: some View {
+        HStack(spacing: 6) {
+            Image(systemName: "eye.slash")
+                .font(.caption)
+                .accessibilityHidden(true)
+            Text(Strings.hiddenByAdmin)
+                .font(.footnote)
+            Spacer(minLength: 0)
+        }
+        .foregroundColor(Palette.textMuted)
+        .padding(.leading, 12)
+        .padding(.trailing, 4)
+        .padding(.vertical, 4)
+        .frame(maxWidth: .infinity, minHeight: Metrics.tap, alignment: .leading)
+        .background(RoundedRectangle(cornerRadius: 12).fill(Palette.surfaceSunken))
+        .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(Palette.borderStrong, lineWidth: 1))
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("ezi.hidden-row")
+    }
+}
+
+/// The service's approval reset line. A kind a newer server adds renders as an ordinary comment.
+let systemKindApprovalReset = "approval_reset"
 
 // MARK: - Buttons and fields
 

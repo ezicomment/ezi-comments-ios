@@ -286,7 +286,7 @@ struct CanvasView: View {
             .onHover { inside in
                 if inside { model.hoveredThreadId = thread.id } else if model.hoveredThreadId == thread.id { model.hoveredThreadId = nil }
             }
-            .accessibilityLabel(Text(Strings.pinLabel(number, thread.createdBy.displayName, resolved: resolved, replies: max(0, thread.commentCount - 1))))
+            .accessibilityLabel(Text(Strings.pinLabel(number, Strings.authorLabel(thread.createdBy), resolved: resolved, replies: max(0, thread.commentCount - 1))))
             .accessibilityIdentifier("ezi.pin.\(number)")
             .accessibilityAddTraits(.isButton)
             .accessibilityAction(named: Text(Strings.actionOpen)) { onOpenThread(thread.id) }
@@ -352,7 +352,7 @@ struct CanvasView: View {
     private var tooltip: some View {
         if let id = model.hoveredThreadId, let thread = model.visibleThreads.first(where: { $0.id == id }) {
             let anchor = render.viewPoint(thread.anchorFraction)
-            (Text(thread.createdBy.displayName).fontWeight(.semibold) + Text(" · " + (thread.rootComment?.text ?? "")))
+            (Text(Strings.authorLabel(thread.createdBy)).fontWeight(thread.createdBy.deleted ? .medium : .semibold) + Text(" · " + (thread.rootComment?.text ?? "")))
                 .font(.footnote)
                 .foregroundColor(Palette.inverseText)
                 .lineLimit(2)

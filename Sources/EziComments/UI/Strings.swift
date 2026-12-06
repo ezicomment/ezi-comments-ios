@@ -70,6 +70,12 @@ enum Strings {
         "Comment \(number) by \(name), \(resolved ? "resolved" : "open"), \(repliesText(replies))"
     }
     static let pinDraft = "New comment pin"
+    static let formerMember = "Former member"
+    static let hiddenByAdmin = "Hidden by an admin"
+    /// The name as one string for VoiceOver and plain text: "Jane Doe (former member)".
+    static func authorLabel(_ author: Author) -> String {
+        author.isFormerMember ? "\(author.displayName) (former member)" : author.displayName
+    }
     /// The draft pin's position, spoken by VoiceOver and read by UI tests.
     static func fractionValue(_ point: Fraction) -> String {
         String(format: "%.1f %% across, %.1f %% down", point.x * 100, point.y * 100)
@@ -103,6 +109,14 @@ enum Strings {
     static func resendIn(_ seconds: Int) -> String { "Resend in \(seconds / 60):\(String(format: "%02d", seconds % 60))" }
     static let resend = "Resend code"
     static let useAnotherEmail = "Use another email"
+    static let signInBodyGoogle = "Sign in with Google or an emailed 6-digit code. Your name and email are visible to this project's team."
+    static let continueWithGoogle = "Continue with Google"
+    static let signInOr = "or"
+    static let googleWaiting = "Finish signing in with Google in the browser."
+    static let googleCancelled = "Google sign-in was cancelled."
+    static let googleRefused = "This account may not review the project."
+    static let googleUnverified = "Your Google account's email is not verified. Use an emailed code instead."
+    static let googleDidNotFinish = "Google sign-in did not finish. Try again, or use an emailed code."
     static let reauthTitle = "Sign in again to post your comment"
     static let reauthBody = "Your session ended. Your comment and screenshot stay on this device until they are posted."
     static func signedInAs(_ name: String) -> String { "Signed in as \(name)" }
